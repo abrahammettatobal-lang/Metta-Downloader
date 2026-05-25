@@ -1,0 +1,7 @@
+node_modules
+.next
+tmp-downloads
+bin/yt-dlp.exe
+bin/ffmpeg.exe
+bin/ffprobe.exe
+.git

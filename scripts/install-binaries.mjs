@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { spawnSync } from "child_process";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
@@ -29,7 +30,7 @@ function getYtDlpAsset() {
     const url =
       arch === "arm64"
         ? "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64"
-        : "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp";
+        : "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux";
     return { file: "yt-dlp", url };
   }
 
@@ -63,13 +64,34 @@ function copyBinary(source, dest) {
   }
 }
 
+function verifyBinary(binaryPath) {
+  if (!fs.existsSync(binaryPath)) return false;
+
+  const stat = fs.statSync(binaryPath);
+  if (stat.size < 100_000) return false;
+
+  const result = spawnSync(binaryPath, ["--version"], {
+    encoding: "utf8",
+    timeout: 15_000,
+    windowsHide: true,
+  });
+
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+  return result.status === 0 || /\d{4}\.\d{2}\.\d{2}/.test(output);
+}
+
 async function installYtDlp() {
   const { file, url } = getYtDlpAsset();
   const dest = path.join(BIN_DIR, file);
 
-  if (fs.existsSync(dest)) {
-    console.log(`[metta-downloader] yt-dlp ya instalado: ${dest}`);
+  if (verifyBinary(dest)) {
+    console.log(`[metta-downloader] yt-dlp verificado: ${dest}`);
     return;
+  }
+
+  if (fs.existsSync(dest)) {
+    console.log("[metta-downloader] yt-dlp inválido, reinstalando...");
+    fs.unlinkSync(dest);
   }
 
   console.log("[metta-downloader] Descargando yt-dlp...");
@@ -79,6 +101,10 @@ async function installYtDlp() {
     fs.chmodSync(dest, 0o755);
   }
 
+  if (!verifyBinary(dest)) {
+    throw new Error(`yt-dlp descargado pero no ejecutable: ${dest}`);
+  }
+
   console.log(`[metta-downloader] yt-dlp listo en ${dest}`);
 }
 
@@ -86,20 +112,22 @@ function installFfmpeg() {
   const ffmpegDest = path.join(BIN_DIR, getFfmpegFileName());
   const ffprobeDest = path.join(BIN_DIR, getFfprobeFileName());
 
-  if (fs.existsSync(ffmpegDest)) {
-    console.log(`[metta-downloader] ffmpeg ya instalado: ${ffmpegDest}`);
-  } else {
+  if (!verifyBinary(ffmpegDest)) {
+    if (fs.existsSync(ffmpegDest)) fs.unlinkSync(ffmpegDest);
     const ffmpegSource = require("ffmpeg-static");
     copyBinary(ffmpegSource, ffmpegDest);
     console.log(`[metta-downloader] ffmpeg copiado a ${ffmpegDest}`);
+  } else {
+    console.log(`[metta-downloader] ffmpeg verificado: ${ffmpegDest}`);
   }
 
-  if (fs.existsSync(ffprobeDest)) {
-    console.log(`[metta-downloader] ffprobe ya instalado: ${ffprobeDest}`);
+  if (verifyBinary(ffprobeDest)) {
+    console.log(`[metta-downloader] ffprobe verificado: ${ffprobeDest}`);
     return;
   }
 
   try {
+    if (fs.existsSync(ffprobeDest)) fs.unlinkSync(ffprobeDest);
     const ffprobeSource = require("ffprobe-static").path;
     copyBinary(ffprobeSource, ffprobeDest);
     console.log(`[metta-downloader] ffprobe copiado a ${ffprobeDest}`);

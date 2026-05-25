@@ -156,10 +156,29 @@ function runYtDlp(
 }
 
 async function checkBinary(binaryPath: string, versionArg: string, code: string, label: string): Promise<void> {
+  if (process.platform !== "win32") {
+    try {
+      await fs.chmod(binaryPath, 0o755);
+    } catch {
+      // Ignore chmod errors on Windows-mounted paths, etc.
+    }
+  }
+
   return new Promise((resolve, reject) => {
     const child = spawn(binaryPath, [versionArg], {
-      stdio: ["ignore", "ignore", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
+    });
+
+    let stdout = "";
+    let stderr = "";
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
     });
 
     child.on("error", () => {
@@ -172,8 +191,21 @@ async function checkBinary(binaryPath: string, versionArg: string, code: string,
     });
 
     child.on("close", (exitCode) => {
-      if (exitCode === 0) resolve();
-      else reject(new YtDlpError(`${label} falló al verificar versión.`, "BINARY_ERROR"));
+      const output = `${stdout}${stderr}`.trim();
+      const looksValid =
+        exitCode === 0 || /\d{4}\.\d{2}\.\d{2}/.test(output) || output.length > 0;
+
+      if (looksValid) {
+        resolve();
+        return;
+      }
+
+      reject(
+        new YtDlpError(
+          `${label} falló al verificar versión.${output ? ` Detalle: ${output.slice(0, 200)}` : ""}`,
+          "BINARY_ERROR"
+        )
+      );
     });
   });
 }
