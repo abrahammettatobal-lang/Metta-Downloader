@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { deleteJob, getAllJobs, DOWNLOADS_DIR } from "./jobs";
+import { deletePersistedJob, loadPersistedJob } from "./job-persistence";
 
 const CLEANUP_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 const MAX_AGE_MS = 60 * 60 * 1000; // 1 hour
@@ -27,6 +28,7 @@ async function cleanupExpiredJobs(): Promise<void> {
       if (job.filePath) {
         await safeUnlink(job.filePath);
       }
+      await deletePersistedJob(job.id);
       if (job.status !== "expired") {
         job.status = "expired";
       }
@@ -37,20 +39,32 @@ async function cleanupExpiredJobs(): Promise<void> {
   // Clean orphaned files in downloads dir
   try {
     const entries = await fs.readdir(DOWNLOADS_DIR);
-    const activePaths = new Set(
-      getAllJobs()
-        .map((j) => j.filePath)
-        .filter(Boolean)
-    );
+    const metaById = new Map<string, Awaited<ReturnType<typeof loadPersistedJob>>>();
 
     for (const entry of entries) {
-      if (entry === ".gitkeep") continue;
+      if (!entry.endsWith(".meta.json")) continue;
+      const jobId = entry.slice(0, -".meta.json".length);
+      metaById.set(jobId, await loadPersistedJob(jobId));
+    }
+
+    for (const entry of entries) {
+      if (entry === ".gitkeep" || entry.endsWith(".meta.json")) continue;
+
+      const jobId = entry.includes(".") ? entry.split(".")[0] : entry;
+      const meta = metaById.get(jobId);
       const fullPath = path.join(DOWNLOADS_DIR, entry);
-      if (!activePaths.has(fullPath)) {
-        const stat = await fs.stat(fullPath).catch(() => null);
-        if (stat && now - stat.mtimeMs > MAX_AGE_MS) {
-          await safeUnlink(fullPath);
-        }
+
+      if (meta && now < meta.expiresAt) continue;
+
+      const stat = await fs.stat(fullPath).catch(() => null);
+      if (stat && now - stat.mtimeMs > MAX_AGE_MS) {
+        await safeUnlink(fullPath);
+      }
+    }
+
+    for (const [jobId, meta] of metaById) {
+      if (!meta || now > meta.expiresAt || now - meta.updatedAt > MAX_AGE_MS) {
+        await deletePersistedJob(jobId);
       }
     }
   } catch {

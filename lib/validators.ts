@@ -1,3 +1,7 @@
+import type { VideoMetadata } from "./types";
+import { cleanVideoTitle } from "./utils";
+import { extractVideoId } from "./youtube-client";
+
 const YOUTUBE_HOSTS = [
   "youtube.com",
   "www.youtube.com",
@@ -56,7 +60,7 @@ export function validateSearchQuery(query: string): void {
 export function validateYouTubeUrl(url: string): void {
   if (!isYouTubeUrl(url)) {
     throw new ValidationError(
-      "La URL debe ser de YouTube (youtube.com, youtu.be o music.youtube.com).",
+      "La URL debe ser de YouTube (youtube.com, youtu.be, Shorts o music.youtube.com).",
       "INVALID_URL"
     );
   }
@@ -77,6 +81,12 @@ export function validateUserInput(raw: string): { input: string; isUrl: boolean 
   const isUrl = isYouTubeUrl(input);
   if (isUrl) {
     validateYouTubeUrl(input);
+    if (!extractVideoId(input)) {
+      throw new ValidationError(
+        "No se pudo extraer el ID del video de esa URL.",
+        "INVALID_URL"
+      );
+    }
   } else {
     validateSearchQuery(input);
   }
@@ -100,7 +110,8 @@ export function validateDuration(seconds: number): void {
 }
 
 export function sanitizeFileName(name: string): string {
-  return name
+  const cleaned = cleanVideoTitle(name);
+  return cleaned
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
     .replace(/\s+/g, " ")
     .trim()
@@ -111,6 +122,50 @@ export function buildYtDlpTarget(input: string, isUrl: boolean, searchCount = 1)
   if (isUrl) return input;
   const count = Math.max(1, Math.min(searchCount, SEARCH_RESULT_COUNT));
   return `ytsearch${count}:${input}`;
+}
+
+const VIDEO_ID_RE = /^[\w-]{11}$/;
+
+export function validateClientMetadata(metadata: VideoMetadata): VideoMetadata {
+  if (!metadata?.id || !VIDEO_ID_RE.test(metadata.id)) {
+    throw new ValidationError("ID de video no válido.", "INVALID_ID");
+  }
+
+  const url =
+    metadata.url && isYouTubeUrl(metadata.url)
+      ? metadata.url
+      : `https://www.youtube.com/watch?v=${metadata.id}`;
+
+  validateYouTubeUrl(url);
+
+  const urlId = extractVideoId(url);
+  if (urlId && urlId !== metadata.id) {
+    throw new ValidationError(
+      "La URL no coincide con el video seleccionado.",
+      "METADATA_MISMATCH"
+    );
+  }
+
+  if (metadata.isLive) {
+    throw new ValidationError(
+      "Los directos en vivo no están soportados.",
+      "LIVE_NOT_SUPPORTED"
+    );
+  }
+
+  if (metadata.duration > 0) {
+    validateDuration(metadata.duration);
+  }
+
+  return {
+    ...metadata,
+    url,
+    title: metadata.title?.trim() || "Sin título",
+    channel: metadata.channel?.trim() || "Canal desconocido",
+    thumbnail:
+      metadata.thumbnail ||
+      `https://i.ytimg.com/vi/${metadata.id}/hqdefault.jpg`,
+  };
 }
 
 export { MAX_DURATION_SECONDS };

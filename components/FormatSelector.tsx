@@ -11,18 +11,8 @@ interface FormatSelectorProps {
 }
 
 const formats: { id: DownloadFormat; label: string; description: string; icon: typeof Music }[] = [
-  {
-    id: "mp3",
-    label: "MP3",
-    description: "Solo audio",
-    icon: Music,
-  },
-  {
-    id: "mp4",
-    label: "MP4",
-    description: "Video completo",
-    icon: FileVideo,
-  },
+  { id: "mp3", label: "MP3", description: "Solo audio", icon: Music },
+  { id: "mp4", label: "MP4", description: "Video completo", icon: FileVideo },
 ];
 
 export function FormatSelector({ value, onChange, disabled }: FormatSelectorProps) {
@@ -39,16 +29,20 @@ export function FormatSelector({ value, onChange, disabled }: FormatSelectorProp
             onClick={() => onChange(format.id)}
             className={cn(
               "flex flex-col items-center gap-2 rounded-xl border p-4 transition-all",
-              "hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b7355]/30",
               selected
-                ? "border-primary bg-primary/10 shadow-lg shadow-primary/10"
-                : "border-border bg-background/30",
+                ? "border-[#8b7355]/50 bg-[rgba(139,115,85,0.12)]"
+                : "border-[var(--meet-border)] bg-[var(--meet-surface)] hover:border-[rgba(61,52,37,0.25)]",
               disabled && "opacity-50 cursor-not-allowed"
             )}
           >
-            <Icon className={cn("h-6 w-6", selected ? "text-primary" : "text-muted-foreground")} />
-            <span className="font-semibold">{format.label}</span>
-            <span className="text-xs text-muted-foreground">{format.description}</span>
+            <Icon
+              className={cn("h-5 w-5", selected ? "text-[#8b7355]" : "text-[var(--meet-muted)]")}
+            />
+            <span className="font-display text-sm font-semibold">{format.label}</span>
+            <span className="text-xs" style={{ color: "var(--meet-muted)" }}>
+              {format.description}
+            </span>
           </button>
         );
       })}

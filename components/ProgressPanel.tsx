@@ -36,7 +36,13 @@ export function ProgressPanel({ progress, polling, onDownloadFile }: ProgressPan
   const isActive = ["downloading", "converting", "fetching_metadata"].includes(progress.status);
 
   return (
-    <div className="space-y-4 rounded-xl border border-white/10 bg-background/40 p-5">
+    <div
+      className="space-y-4 rounded-xl border p-5"
+      style={{
+        background: "rgba(61,52,37,0.03)",
+        borderColor: "var(--meet-border)",
+      }}
+    >
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           {isReady ? (
@@ -64,6 +70,12 @@ export function ProgressPanel({ progress, polling, onDownloadFile }: ProgressPan
 
       {isError && progress.error && (
         <p className="text-sm text-destructive">{progress.error}</p>
+      )}
+
+      {isReady && progress.providerUsed && (
+        <p className="text-xs" style={{ color: "var(--meet-muted)" }}>
+          Descargado vía {progress.providerUsed}
+        </p>
       )}
 
       {isReady && progress.savePath && (

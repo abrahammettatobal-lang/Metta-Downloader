@@ -1,7 +1,8 @@
-import { spawn } from "child_process";
 import fs from "fs/promises";
 import path from "path";
 import { ensureDownloadsDir } from "./cleanup";
+import { ensureBinariesReady } from "./binaries";
+import { runDownloadOrchestrator } from "./download/orchestrator";
 import {
   appendJobLog,
   createJob,
@@ -12,299 +13,193 @@ import {
   updateJob,
 } from "./jobs";
 import type { DownloadFormat, VideoMetadata } from "./types";
-import {
-  buildYtDlpTarget,
-  SEARCH_RESULT_COUNT,
-  sanitizeFileName,
-  validateUserInput,
-} from "./validators";
-
-interface YtDlpJson {
-  id?: string;
-  title?: string;
-  thumbnail?: string;
-  duration?: number;
-  uploader?: string;
-  channel?: string;
-  webpage_url?: string;
-  original_url?: string;
-  url?: string;
-  is_live?: boolean;
-  live_status?: string;
-  availability?: string;
-  is_upcoming?: boolean;
-  _type?: string;
-}
-
-import { ensureBinariesReady, getBinaryPaths } from "./binaries";
+import { SEARCH_RESULT_COUNT, sanitizeFileName, validateUserInput } from "./validators";
+import { extractVideoId, getInnertube, getVideoBasicInfo } from "./youtube-client";
+import { findJobFile, getJobOrLoad } from "./job-persistence";
+import { checkYtDlp } from "./ytdlp-runner";
+import { checkFfmpeg } from "./ffmpeg";
 import { YtDlpError } from "./errors";
 
-function stripAnsi(text: string): string {
-  return text.replace(/\x1b\[[0-9;]*m/g, "");
-}
+export { YtDlpError } from "./errors";
+export { createJob };
 
-function parseProgressLine(line: string): number | null {
-  const clean = stripAnsi(line);
-  const downloadMatch = clean.match(/\[download\]\s*(\d+(?:\.\d+)?)%/);
-  const extractMatch = clean.match(/\[ExtractAudio\]\s*(\d+(?:\.\d+)?)%/);
-  const mergeMatch = clean.match(/\[Merger\]\s*(\d+(?:\.\d+)?)?/);
-  if (downloadMatch) return parseFloat(downloadMatch[1]);
-  if (extractMatch) return parseFloat(extractMatch[1]);
-  if (mergeMatch) return 95;
-  return null;
-}
+function parseError(err: unknown): YtDlpError {
+  const message = err instanceof Error ? err.message : String(err);
+  const lower = message.toLowerCase();
 
-class OutputLineParser {
-  private buffer = "";
-
-  feed(chunk: string, onLine: (line: string) => void): void {
-    this.buffer += chunk;
-    const parts = this.buffer.split(/[\r\n]/);
-    this.buffer = parts.pop() ?? "";
-    for (const part of parts) {
-      const line = stripAnsi(part).trim();
-      if (line) onLine(line);
-    }
+  if (lower.includes("private") || lower.includes("unlisted")) {
+    return new YtDlpError("Este video es privado o no está disponible.", "PRIVATE_VIDEO");
+  }
+  if (
+    lower.includes("unavailable") ||
+    lower.includes("not found") ||
+    lower.includes("removed")
+  ) {
+    return new YtDlpError("El video no está disponible o fue eliminado.", "UNAVAILABLE");
+  }
+  if (lower.includes("live") || lower.includes("upcoming")) {
+    return new YtDlpError("Los directos en vivo no están soportados.", "LIVE_NOT_SUPPORTED");
+  }
+  if (
+    lower.includes("login required") ||
+    lower.includes("non 2xx") ||
+    lower.includes("fetch_failed") ||
+    lower.includes("403") ||
+    lower.includes("bloqueó")
+  ) {
+    return new YtDlpError(
+      "YouTube bloqueó la descarga de este video. Prueba otro enlace o más tarde.",
+      "UNAVAILABLE"
+    );
+  }
+  if (
+    lower.includes("age") ||
+    lower.includes("sign in") ||
+    lower.includes("bot")
+  ) {
+    return new YtDlpError(
+      "YouTube bloqueó la descarga de este video (requiere verificación). Prueba otro enlace o más tarde.",
+      "UNAVAILABLE"
+    );
   }
 
-  flush(onLine: (line: string) => void): void {
-    const line = stripAnsi(this.buffer).trim();
-    if (line) onLine(line);
-    this.buffer = "";
-  }
+  return new YtDlpError(message || "Error al procesar el video.", "METADATA_ERROR");
 }
 
-function parseJsonLine(line: string): YtDlpJson | null {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("{")) return null;
-  try {
-    return JSON.parse(trimmed) as YtDlpJson;
-  } catch {
-    return null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function textField(value: any): string | undefined {
+  if (!value) return undefined;
+  if (typeof value === "string") return value;
+  if (typeof value.text === "string" && value.text) return value.text;
+  if (typeof value.toString === "function") {
+    const s = value.toString();
+    if (s && s !== "[object Object]") return s;
   }
+  return undefined;
 }
 
-function mapMetadata(data: YtDlpJson, fallbackUrl: string): VideoMetadata {
-  const isLive =
-    data.is_live === true ||
-    data.live_status === "is_live" ||
-    data.live_status === "is_upcoming";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapSearchVideo(video: any): VideoMetadata | null {
+  const id = video?.video_id ?? video?.id;
+  if (!id || typeof id !== "string") return null;
+
+  const title = textField(video.title) ?? "Sin título";
+
+  const durationSec =
+    video.duration?.seconds ??
+    video.duration?.seconds_total ??
+    (typeof video.duration === "number" ? video.duration : 0);
+
+  if (durationSec > 2 * 60 * 60) return null;
+
+  const isLive = Boolean(video.is_live) || video.is_live_content === true;
+  if (isLive) return null;
+
+  const channel =
+    textField(video.author?.name) ??
+    textField(video.short_byline_text) ??
+    textField(video.long_byline_text) ??
+    textField(video.channel?.name) ??
+    "Canal desconocido";
+
+  const thumb =
+    video.thumbnails?.[0]?.url ??
+    video.best_thumbnail?.url ??
+    `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 
   return {
-    id: data.id ?? "unknown",
-    title: data.title ?? "Sin título",
-    thumbnail: data.thumbnail ?? "",
-    duration: data.duration ?? 0,
-    channel: data.uploader ?? data.channel ?? "Canal desconocido",
-    url: data.webpage_url ?? data.original_url ?? data.url ?? fallbackUrl,
-    isLive,
+    id,
+    title,
+    thumbnail: thumb,
+    duration: Math.floor(durationSec),
+    channel,
+    url: `https://www.youtube.com/watch?v=${id}`,
+    isLive: false,
   };
 }
 
-function runYtDlp(
-  args: string[],
-  onLine?: (line: string) => void
-): Promise<{ stdout: string; stderr: string; code: number }> {
-  const { ytDlp, ffmpegDir } = getBinaryPaths();
-  const stdoutParser = new OutputLineParser();
-  const stderrParser = new OutputLineParser();
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapInfoToMetadata(info: any, videoId: string): VideoMetadata {
+  const basic = info.basic_info ?? info;
+  const duration = Math.floor(basic.duration ?? 0);
 
-  return new Promise((resolve, reject) => {
-    const child = spawn(ytDlp, ["--ffmpeg-location", ffmpegDir, ...args], {
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-
-    let stdout = "";
-    let stderr = "";
-
-    child.stdout.on("data", (chunk: Buffer) => {
-      const text = chunk.toString();
-      stdout += text;
-      if (onLine) stdoutParser.feed(text, onLine);
-    });
-
-    child.stderr.on("data", (chunk: Buffer) => {
-      const text = chunk.toString();
-      stderr += text;
-      if (onLine) stderrParser.feed(text, onLine);
-    });
-
-    child.on("error", (err) => {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-        reject(
-          new YtDlpError(
-            "yt-dlp no está disponible. Ejecuta npm install para descargarlo.",
-            "YTDLP_NOT_FOUND"
-          )
-        );
-      } else {
-        reject(
-          new YtDlpError(`Error al ejecutar yt-dlp: ${err.message}`, "SPAWN_ERROR")
-        );
-      }
-    });
-
-    child.on("close", (code) => {
-      if (onLine) {
-        stdoutParser.flush(onLine);
-        stderrParser.flush(onLine);
-      }
-      resolve({ stdout, stderr, code: code ?? 1 });
-    });
-  });
-}
-
-async function checkBinary(binaryPath: string, versionArg: string, code: string, label: string): Promise<void> {
-  if (process.platform !== "win32") {
-    try {
-      await fs.chmod(binaryPath, 0o755);
-    } catch {
-      // Ignore chmod errors on Windows-mounted paths, etc.
-    }
+  if (basic.is_live || basic.is_upcoming) {
+    throw new YtDlpError("Los directos en vivo no están soportados.", "LIVE_NOT_SUPPORTED");
+  }
+  if (duration > 2 * 60 * 60) {
+    throw new YtDlpError("El video supera el límite máximo de 2 horas.", "DURATION_TOO_LONG");
   }
 
-  return new Promise((resolve, reject) => {
-    const child = spawn(binaryPath, [versionArg], {
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
+  return {
+    id: videoId,
+    title: basic.title ?? "Sin título",
+    thumbnail:
+      basic.thumbnail?.[0]?.url ??
+      basic.thumbnail?.url ??
+      `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    duration,
+    channel: basic.author ?? basic.channel?.name ?? "Canal desconocido",
+    url: `https://www.youtube.com/watch?v=${videoId}`,
+    isLive: false,
+  };
+}
 
-    let stdout = "";
-    let stderr = "";
+export async function checkSearchDependencies(): Promise<void> {
+  await getInnertube();
+}
 
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString();
-    });
-
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-
-    child.on("error", () => {
-      reject(
-        new YtDlpError(
-          `${label} no está disponible. Ejecuta npm install.`,
-          code
-        )
-      );
-    });
-
-    child.on("close", (exitCode) => {
-      const output = `${stdout}${stderr}`.trim();
-      const looksValid =
-        exitCode === 0 || /\d{4}\.\d{2}\.\d{2}/.test(output) || output.length > 0;
-
-      if (looksValid) {
-        resolve();
-        return;
-      }
-
-      reject(
-        new YtDlpError(
-          `${label} falló al verificar versión.${output ? ` Detalle: ${output.slice(0, 200)}` : ""}`,
-          "BINARY_ERROR"
-        )
-      );
-    });
-  });
+export async function checkDownloadDependencies(format?: DownloadFormat): Promise<void> {
+  await checkSearchDependencies();
+  if (format === "mp3") {
+    await checkFfmpeg();
+  }
 }
 
 export async function checkDependencies(format?: DownloadFormat): Promise<void> {
-  await ensureBinariesReady();
-  const { ytDlp } = getBinaryPaths();
-  await checkBinary(ytDlp, "--version", "YTDLP_NOT_FOUND", "yt-dlp");
-
-  if (format === "mp3") {
-    const { ffmpegDir } = getBinaryPaths();
-    const ffmpegName = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
-    const ffmpegPath = path.join(ffmpegDir, ffmpegName);
-    await checkBinary(ffmpegPath, "-version", "FFMPEG_NOT_FOUND", "ffmpeg");
-  }
-}
-
-function isValidSearchEntry(data: YtDlpJson): boolean {
-  if (!data.id || data._type === "playlist") return false;
-  if (
-    data.is_live === true ||
-    data.live_status === "is_live" ||
-    data.is_upcoming === true
-  ) {
-    return false;
-  }
-  const duration = data.duration ?? 0;
-  if (duration > 2 * 60 * 60) return false;
-  return true;
-}
-
-function parseMetadataFromJson(data: YtDlpJson): VideoMetadata | null {
-  if (!isValidSearchEntry(data)) return null;
-
-  const url =
-    data.webpage_url ??
-    data.original_url ??
-    data.url ??
-    `https://www.youtube.com/watch?v=${data.id}`;
-
-  const metadata = mapMetadata(data, url);
-  if (!metadata.thumbnail && metadata.id !== "unknown") {
-    metadata.thumbnail = `https://i.ytimg.com/vi/${metadata.id}/hqdefault.jpg`;
-  }
-  return metadata;
+  await checkDownloadDependencies(format);
+  await checkYtDlp();
 }
 
 export async function searchVideos(rawInput: string): Promise<VideoMetadata[]> {
   const { input, isUrl } = validateUserInput(rawInput);
-  const searchCount = isUrl ? 1 : SEARCH_RESULT_COUNT;
-  const target = buildYtDlpTarget(input, isUrl, searchCount);
 
-  const args = ["--dump-json", "--no-playlist", "--no-warnings"];
-  if (!isUrl) args.push("--flat-playlist");
-  args.push(target);
+  try {
+    const yt = await getInnertube();
 
-  const { stdout, stderr, code } = await runYtDlp(args);
+    if (isUrl) {
+      const videoId = extractVideoId(input);
+      if (!videoId) {
+        throw new YtDlpError("No se pudo extraer el ID del video.", "INVALID_URL");
+      }
+      const info = await getVideoBasicInfo(videoId);
+      return [mapInfoToMetadata(info, videoId)];
+    }
 
-  if (code !== 0) {
-    const hint = (stderr + stdout).toLowerCase();
-    if (hint.includes("private video") || hint.includes("private")) {
+    const search = await yt.search(input, { type: "video" });
+    const videos = search.videos ?? [];
+    const results: VideoMetadata[] = [];
+    const seen = new Set<string>();
+
+    for (const video of videos) {
+      if (results.length >= SEARCH_RESULT_COUNT) break;
+      const meta = mapSearchVideo(video);
+      if (!meta || seen.has(meta.id)) continue;
+      seen.add(meta.id);
+      results.push(meta);
+    }
+
+    if (results.length === 0) {
       throw new YtDlpError(
-        "Este video es privado o no está disponible.",
-        "PRIVATE_VIDEO"
+        "No se encontró ningún video con esa búsqueda.",
+        "NOT_FOUND"
       );
     }
-    if (hint.includes("video unavailable") || hint.includes("not available")) {
-      throw new YtDlpError(
-        "El video no está disponible o fue eliminado.",
-        "UNAVAILABLE"
-      );
-    }
-    throw new YtDlpError(
-      stderr.trim() || "Error al obtener metadata del video.",
-      "METADATA_ERROR",
-      stderr.trim() || undefined
-    );
+
+    return results;
+  } catch (err) {
+    if (err instanceof YtDlpError) throw err;
+    throw parseError(err);
   }
-
-  const results: VideoMetadata[] = [];
-  const seen = new Set<string>();
-
-  for (const line of stdout.split("\n")) {
-    const parsed = parseJsonLine(line);
-    if (!parsed) continue;
-    const metadata = parseMetadataFromJson(parsed);
-    if (!metadata || seen.has(metadata.id)) continue;
-    seen.add(metadata.id);
-    results.push(metadata);
-  }
-
-  if (results.length === 0) {
-    throw new YtDlpError(
-      "No se encontró ningún video con esa búsqueda o URL.",
-      "NOT_FOUND"
-    );
-  }
-
-  return results;
 }
 
 export async function getVideoMetadata(rawInput: string): Promise<VideoMetadata> {
@@ -319,105 +214,43 @@ export async function startDownloadJob(options: {
 }): Promise<void> {
   const { jobId, format, metadata } = options;
   await ensureDownloadsDir();
+  await ensureBinariesReady();
 
   const job = getJob(jobId);
   if (!job) return;
 
-  const target = metadata.url;
-  const safeTitle = sanitizeFileName(metadata.title);
+  const videoId = metadata.id;
+  const title = metadata.title;
   const ext = format === "mp3" ? "mp3" : "mp4";
-  const outputBase = path.join(DOWNLOADS_DIR, jobId);
+  const outputPath = path.join(DOWNLOADS_DIR, `${jobId}.${ext}`);
+  const videoUrl = metadata.url || `https://www.youtube.com/watch?v=${videoId}`;
 
   setJobStatus(jobId, "downloading", 0);
-  appendJobLog(jobId, `Iniciando descarga: ${metadata.title}`);
-
-  const args: string[] = [
-    "--no-playlist",
-    "--no-warnings",
-    "--newline",
-    "--color",
-    "no_color",
-    "--progress",
-    "-o",
-    `${outputBase}.%(ext)s`,
-    "--print",
-    "after_move:filepath",
-  ];
-
-  if (format === "mp4") {
-    args.push(
-      "-f",
-      "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/best",
-      "--merge-output-format",
-      "mp4"
-    );
-  } else {
-    args.push("-x", "--audio-format", "mp3", "--audio-quality", "0");
-  }
-
-  args.push(target);
+  appendJobLog(jobId, `Iniciando descarga: ${title}`);
 
   try {
-    let lastProgress = 0;
-    let sawExtract = false;
+    appendJobLog(jobId, "Descargando archivo...");
+    setJobStatus(jobId, "downloading", 5);
 
-    const handleLine = (line: string) => {
-      appendJobLog(jobId, line);
-
-      if (line.includes("[ExtractAudio]") || line.includes("[Merger]")) {
-        sawExtract = true;
-        setJobStatus(jobId, "converting", Math.max(lastProgress, 1));
-      } else if (
-        lastProgress === 0 &&
-        (line.includes("[info]") ||
-          line.includes("Downloading") ||
-          line.includes("[youtube]"))
-      ) {
-        setJobStatus(jobId, "downloading", 1);
+    const { providerId, providerLabel } = await runDownloadOrchestrator(
+      {
+        videoId,
+        format,
+        metadata,
+        outputPath,
+        videoUrl,
+      },
+      {
+        onProgress: (pct) => {
+          setJobStatus(jobId, "downloading", Math.max(5, Math.min(99, pct * 0.95)));
+        },
+        onLog: (line) => appendJobLog(jobId, line),
       }
+    );
 
-      const pct = parseProgressLine(line);
-      if (pct !== null) {
-        lastProgress = pct;
-        setJobStatus(jobId, sawExtract ? "converting" : "downloading", pct);
-      }
-    };
+    const safeTitle = sanitizeFileName(title);
 
-    const { stdout, stderr, code } = await runYtDlp(args, handleLine);
-
-    if (code !== 0) {
-      const hint = (stderr || stdout).slice(-500);
-      if (hint.toLowerCase().includes("ffmpeg") || hint.toLowerCase().includes("ffprobe")) {
-        throw new YtDlpError(
-          "ffmpeg no está disponible. Es necesario para convertir a MP3.",
-          "FFMPEG_NOT_FOUND"
-        );
-      }
-      throw new YtDlpError(
-        "Error durante la descarga o conversión.",
-        "DOWNLOAD_FAILED",
-        hint.trim()
-      );
-    }
-
-    const outputLines = stdout
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean);
-
-    let filePath = outputLines[outputLines.length - 1] ?? `${outputBase}.${ext}`;
-
-    try {
-      await fs.access(filePath);
-    } catch {
-      const dirEntries = await fs.readdir(DOWNLOADS_DIR);
-      const match = dirEntries.find((f) => f.startsWith(jobId));
-      if (match) {
-        filePath = path.join(DOWNLOADS_DIR, match);
-      }
-    }
-
-    const resolved = path.resolve(filePath);
+    const resolved = path.resolve(outputPath);
     const downloadsResolved = path.resolve(DOWNLOADS_DIR);
     if (!resolved.startsWith(downloadsResolved)) {
       throw new YtDlpError("Acceso al archivo denegado.", "PATH_TRAVERSAL");
@@ -432,20 +265,15 @@ export async function startDownloadJob(options: {
       filePath: resolved,
       fileName,
       fileSize: stat.size,
+      providerUsed: providerLabel || providerId,
     });
     appendJobLog(jobId, `Archivo listo: ${fileName}`);
   } catch (err) {
-    const message =
-      err instanceof YtDlpError
-        ? err.message
-        : err instanceof Error
-          ? err.message
-          : "Error desconocido";
-    updateJob(jobId, {
-      status: "error",
-      error: message,
-    });
-    appendJobLog(jobId, message);
+    await fs.unlink(outputPath).catch(() => {});
+
+    const ytErr = err instanceof YtDlpError ? err : parseError(err);
+    updateJob(jobId, { status: "error", error: ytErr.message });
+    appendJobLog(jobId, ytErr.message);
   } finally {
     releaseJob(jobId);
   }
@@ -455,6 +283,16 @@ export function getJobProgress(id: string) {
   const job = getJob(id);
   if (!job) return null;
 
+  return formatJobProgress(job);
+}
+
+export async function getJobProgressAsync(id: string) {
+  const job = await getJobOrLoad(id);
+  if (!job) return null;
+  return formatJobProgress(job);
+}
+
+function formatJobProgress(job: NonNullable<ReturnType<typeof getJob>>) {
   return {
     id: job.id,
     status: job.status,
@@ -464,28 +302,33 @@ export function getJobProgress(id: string) {
     fileName: job.fileName,
     fileSize: job.fileSize,
     savePath: job.filePath,
+    providerUsed: job.providerUsed ?? null,
   };
 }
 
 export async function getDownloadedFile(id: string) {
-  const job = getJob(id);
-  if (!job?.filePath) return null;
+  let job = await getJobOrLoad(id);
+  if (!job) return null;
 
-  const resolved = path.resolve(job.filePath);
+  let resolved = job.filePath ? path.resolve(job.filePath) : null;
   const downloadsResolved = path.resolve(DOWNLOADS_DIR);
-  if (!resolved.startsWith(downloadsResolved)) return null;
+
+  if (!resolved || !resolved.startsWith(downloadsResolved)) {
+    const found = await findJobFile(id);
+    if (!found) return null;
+    resolved = path.resolve(found.path);
+    job = { ...job, filePath: resolved, fileName: found.fileName, fileSize: found.size };
+  }
 
   try {
     await fs.access(resolved);
+    const stat = await fs.stat(resolved);
     return {
       path: resolved,
       fileName: job.fileName ?? path.basename(resolved),
-      size: job.fileSize ?? 0,
+      size: job.fileSize ?? stat.size,
     };
   } catch {
     return null;
   }
 }
-
-export { createJob };
-export { YtDlpError } from "./errors";

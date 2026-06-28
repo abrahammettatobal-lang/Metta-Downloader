@@ -32,6 +32,7 @@ export interface DownloadJob {
   fileSize: number | null;
   logs: string[];
   error: string | null;
+  providerUsed: string | null;
   createdAt: number;
   updatedAt: number;
   expiresAt: number;
@@ -59,6 +60,7 @@ export interface ProgressResponse {
   fileName: string | null;
   fileSize: number | null;
   savePath: string | null;
+  providerUsed: string | null;
 }
 
 export interface DownloadRequest {
@@ -68,4 +70,15 @@ export interface DownloadRequest {
 
 export interface MetadataRequest {
   input: string;
+}
+
+export interface HistoryItem {
+  id: string;
+  videoId: string;
+  title: string;
+  thumbnail: string;
+  channel: string;
+  duration: number;
+  format: DownloadFormat;
+  timestamp: number;
 }

@@ -1,26 +1,22 @@
 # Metta Downloader
 
-Aplicación web para descargar videos o audio de YouTube. Pensada para uso legítimo con contenido propio, público, Creative Commons o con permiso explícito del titular.
+Aplicación web para buscar y descargar videos o audio de YouTube. Pensada para uso legítimo con contenido propio, público, Creative Commons o con permiso explícito del titular.
 
-**No necesitas instalar yt-dlp ni ffmpeg manualmente.** Los binarios se descargan automáticamente al ejecutar `npm install`. Desde cualquier dispositivo solo necesitas un navegador web.
+**Sin cookies ni pop-ups.** Búsqueda con youtubei.js; descarga con cadena multi-proveedor en el servidor.
 
 ## Características
 
-- Búsqueda por URL o nombre de video (`ytsearch1`)
+- Búsqueda por URL o nombre (hasta 10 resultados)
 - Formatos MP3 (audio) y MP4 (video)
-- Vista previa con título, miniatura, duración y canal
-- Progreso de descarga/conversión en tiempo real
-- Descarga del archivo final desde el navegador
-- yt-dlp y ffmpeg incluidos (sin dependencias del sistema)
-- Limpieza automática de archivos temporales
-- Validaciones de seguridad (rate limit, path traversal, playlists bloqueadas)
+- Preview con reproductor YouTube embebido
+- Cadena de descarga automática: **Piped → Invidious → Innertube → yt-dlp** (Railway) o **Innertube → yt-dlp → Piped → Invidious** (local)
+- Progreso en tiempo real y botón **Guardar archivo** (sin ventanas emergentes)
+- Health check: `GET /api/health/providers`
 
 ## Requisitos
 
-- **Node.js 18+** (solo en la máquina que ejecuta el servidor)
-- **Navegador web** (en cualquier dispositivo: PC, móvil, tablet)
-
-No hace falta instalar yt-dlp, ffmpeg, Python ni ninguna otra herramienta externa.
+- Node.js 18+
+- Navegador web
 
 ## Instalación
 
@@ -28,19 +24,13 @@ No hace falta instalar yt-dlp, ffmpeg, Python ni ninguna otra herramienta extern
 npm install
 ```
 
-Este comando descarga automáticamente:
-- **yt-dlp** → carpeta `bin/`
-- **ffmpeg y ffprobe** → paquete npm `ffmpeg-ffprobe-static`
-
 ## Desarrollo
 
 ```bash
 npm run dev
 ```
 
-Abre [http://localhost:3000](http://localhost:3000) en tu navegador. Puedes acceder desde otros dispositivos en la misma red usando la IP de tu PC (ej. `http://192.168.1.10:3000`).
-
-## Producción local
+## Producción
 
 ```bash
 npm run build
@@ -49,47 +39,34 @@ npm start
 
 ## Uso
 
-1. Pega una URL de YouTube o escribe el nombre del video.
-2. Elige **MP3** (solo audio) o **MP4** (video).
-3. Haz clic en **Buscar** para ver la vista previa.
-4. Marca el checkbox de confirmación legal.
-5. Haz clic en **Descargar** y observa el progreso.
-6. Cuando termine, usa **Guardar archivo** para descargarlo en tu equipo.
+1. Busca por URL o nombre.
+2. Elige MP3 o MP4 en un resultado.
+3. Reproduce el preview y pulsa **Descargar**.
+4. Cuando termine, **Guardar archivo**.
 
-Los archivos temporales se guardan en `tmp-downloads/` y se eliminan automáticamente después de ~1 hora.
+## Variables de entorno
 
-## Acceso desde otros dispositivos
+| Variable | Descripción |
+|----------|-------------|
+| `DOWNLOAD_PROVIDER_ORDER` | Orden manual: `piped,invidious,innertube,ytdlp` |
+| `DOWNLOAD_DISABLE_PROVIDERS` | Desactivar proveedores: `ytdlp` |
+| `RAILWAY_ENVIRONMENT` | Auto-detectado en Railway; prioriza Piped/Invidious |
 
-1. Inicia el servidor con `npm run dev` o `npm start`.
-2. En el móvil u otro dispositivo, abre el navegador y visita la IP del servidor (misma red Wi‑Fi).
-3. No necesitas instalar nada en ese dispositivo.
-
-## Estructura del proyecto
+## Arquitectura
 
 ```
-/app
-  /api/metadata      POST — obtener metadata del video
-  /api/download      POST — iniciar descarga
-  /api/progress      GET  — progreso del job
-  /api/file/[id]     GET  — descargar archivo final
-/bin                 yt-dlp (descargado en postinstall)
-/components          UI (DownloadForm, VideoPreview, etc.)
-/lib                 Lógica backend (ytdlp, jobs, binaries)
-/tmp-downloads       Archivos temporales
+/app/api/download     POST — orquestador multi-proveedor
+/app/api/progress     GET  — progreso + providerUsed
+/app/api/file/[id]    GET  — descarga final (sin popup)
+/lib/download/        orchestrator, providers, registries
 ```
-
-## Aviso legal
-
-Esta herramienta **no** está diseñada para eludir DRM, paywalls, restricciones privadas ni controles de acceso. Solo debes usarla con contenido para el que tengas derecho de descarga. El usuario es responsable de cumplir con los términos de servicio de YouTube y las leyes de copyright aplicables.
 
 ## Limitaciones
 
-- Duración máxima: 2 horas por video
-- Máximo 2 descargas simultáneas por IP
-- Playlists no permitidas
-- Videos privados, en vivo o no disponibles son rechazados
-- El servidor debe correr en Windows, macOS o Linux (x64/arm64)
+- YouTube puede bloquear algunos videos desde IPs de datacenter
+- No hay garantía 100% de éxito en todos los videos
+- Duración máxima: 2 horas
 
 ## Licencia
 
-Uso personal y local. No redistribuir contenido protegido por derechos de autor.
+Uso personal y local.

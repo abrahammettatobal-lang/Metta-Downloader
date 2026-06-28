@@ -1,88 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { AppShell } from "@/components/AppShell";
 import { DownloadForm } from "@/components/DownloadForm";
+import { FeatureHighlights } from "@/components/FeatureHighlights";
+import { HowItWorks } from "@/components/HowItWorks";
 import { SearchResults } from "@/components/SearchResults";
+import { TrustBanner } from "@/components/TrustBanner";
 import { VideoPreview } from "@/components/VideoPreview";
-import { ProgressPanel } from "@/components/ProgressPanel";
-import type {
-  DownloadFormat,
-  ProgressResponse,
-  VideoMetadata,
-} from "@/lib/types";
+import { DownloadHistory } from "@/components/DownloadHistory";
+import { Button } from "@/components/ui/button";
+import type { DownloadFormat, VideoMetadata } from "@/lib/types";
 
 export default function HomePage() {
+  const router = useRouter();
   const [input, setInput] = useState("");
   const [format, setFormat] = useState<DownloadFormat>("mp4");
   const [results, setResults] = useState<VideoMetadata[]>([]);
   const [selected, setSelected] = useState<VideoMetadata | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [downloadLoading, setDownloadLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [progress, setProgress] = useState<ProgressResponse | null>(null);
-  const [polling, setPolling] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const stopPolling = useCallback(() => {
-    if (pollRef.current) {
-      clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-    setPolling(false);
-  }, []);
-
-  const startPolling = useCallback(
-    (id: string) => {
-      stopPolling();
-      setPolling(true);
-
-      const fetchProgress = async () => {
-        try {
-          const res = await fetch(`/api/progress?id=${encodeURIComponent(id)}`);
-          const data = await res.json();
-          if (!res.ok) {
-            if (res.status === 404) {
-              setProgress((prev) =>
-                prev ? { ...prev, status: "expired", error: "La descarga expiró." } : prev
-              );
-            } else {
-              setError(data.error ?? "Error al obtener progreso.");
-            }
-            stopPolling();
-            setDownloadLoading(false);
-            return;
-          }
-          setProgress(data as ProgressResponse);
-          if (["ready", "error", "expired"].includes(data.status)) {
-            stopPolling();
-            setDownloadLoading(false);
-          }
-        } catch {
-          setError("No se pudo conectar con el servidor.");
-          stopPolling();
-        }
-      };
-
-      fetchProgress();
-      pollRef.current = setInterval(fetchProgress, 1000);
-    },
-    [stopPolling]
-  );
-
-  useEffect(() => {
-    return () => stopPolling();
-  }, [stopPolling]);
 
   const handleSearch = async () => {
     setError(null);
     setResults([]);
     setSelected(null);
-    setJobId(null);
-    setProgress(null);
     setSearchLoading(true);
 
     try {
@@ -106,132 +49,92 @@ export default function HomePage() {
     }
   };
 
-  const handleDownload = async () => {
+  const handleDownload = () => {
     if (!selected) return;
 
-    setError(null);
-    setDownloadLoading(true);
-    setProgress(null);
-
-    try {
-      const res = await fetch("/api/download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          format,
-          metadata: selected,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Error al iniciar la descarga.");
-        setDownloadLoading(false);
-        return;
-      }
-      setJobId(data.jobId);
-      startPolling(data.jobId);
-    } catch {
-      setError("No se pudo iniciar la descarga.");
-      setDownloadLoading(false);
-    }
-  };
-
-  const handleSaveFile = () => {
-    if (!jobId) return;
-    window.location.href = `/api/file/${jobId}`;
+    const params = new URLSearchParams({
+      format,
+      title: selected.title,
+      thumb: selected.thumbnail ?? "",
+      channel: selected.channel,
+      duration: String(selected.duration ?? 0),
+    });
+    router.push(`/convert/${selected.id}?${params.toString()}`);
   };
 
   return (
-    <main className="min-h-screen px-4 py-8 sm:py-12">
-      <div className="mx-auto max-w-2xl space-y-8">
-        <header className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1 text-sm text-primary mb-2">
-            <Download className="h-4 w-4" />
-            YouTube · MP3 / MP4
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Metta Downloader</h1>
-          <p className="text-muted-foreground max-w-md mx-auto">
-            Descarga videos o audio de YouTube.
+    <AppShell
+      title="Bienvenido"
+      subtitle="Pega una URL o busca por nombre para descargar audio o video de YouTube."
+    >
+      <div className="flex flex-col gap-6">
+        <TrustBanner />
+
+        <FeatureHighlights />
+
+        <div className="meet-card p-5">
+          <p className="font-mono-label mb-4" style={{ color: "var(--meet-muted)" }}>
+            Buscar contenido
           </p>
-        </header>
+          <DownloadForm
+            input={input}
+            format={format}
+            loading={searchLoading}
+            onInputChange={setInput}
+            onFormatChange={setFormat}
+            onSearch={handleSearch}
+          />
+        </div>
 
-        <Card className="glass border-white/10">
-          <CardHeader>
-            <CardTitle>Buscar contenido</CardTitle>
-            <CardDescription>
-              Pega una URL o escribe el nombre del video que deseas descargar.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <DownloadForm
-              input={input}
-              format={format}
-              loading={searchLoading || downloadLoading}
-              onInputChange={setInput}
-              onFormatChange={setFormat}
-              onSearch={handleSearch}
-            />
-
-            {error && (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                {error}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        {error && (
+          <div
+            className="rounded-xl px-4 py-3 text-sm"
+            style={{
+              background: "rgba(176,112,96,0.12)",
+              border: "1px solid rgba(176,112,96,0.35)",
+              color: "#8f4a3a",
+            }}
+          >
+            {error}
+          </div>
+        )}
 
         {results.length > 0 && (
-          <Card className="glass border-white/10">
-            <CardHeader>
-              <CardTitle>Resultados</CardTitle>
-              <CardDescription>Selecciona el video que deseas descargar.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <SearchResults
-                results={results}
-                selectedId={selected?.id ?? null}
-                onSelect={setSelected}
-              />
+          <div className="meet-card p-5 space-y-5">
+            <div>
+              <p className="font-mono-label mb-1" style={{ color: "var(--meet-muted)" }}>
+                Resultados
+              </p>
+              <p className="text-sm" style={{ color: "var(--meet-muted)" }}>
+                {results.length} encontrado{results.length !== 1 ? "s" : ""}
+              </p>
+            </div>
 
-              {selected && (
-                <>
-                  <VideoPreview metadata={selected} format={format} />
-                  <Button
-                    size="lg"
-                    className="w-full"
-                    disabled={downloadLoading}
-                    onClick={handleDownload}
-                  >
-                    {downloadLoading ? (
-                      <>
-                        <Loader2 className="h-5 w-5 animate-spin" />
-                        Descargando...
-                      </>
-                    ) : (
-                      <>
-                        <Download className="h-5 w-5" />
-                        Descargar
-                      </>
-                    )}
-                  </Button>
-                </>
-              )}
-            </CardContent>
-          </Card>
+            <SearchResults
+              results={results}
+              selectedId={selected?.id ?? null}
+              onSelect={setSelected}
+            />
+
+            {selected && (
+              <div className="space-y-4 pt-2 border-t" style={{ borderColor: "var(--meet-border)" }}>
+                <VideoPreview metadata={selected} format={format} />
+                <Button
+                  size="lg"
+                  className="w-full btn-meet font-display text-[15px] h-12"
+                  onClick={handleDownload}
+                >
+                  Descargar {format.toUpperCase()}
+                </Button>
+              </div>
+            )}
+          </div>
         )}
 
-        {(progress || downloadLoading) && (
-          <ProgressPanel
-            progress={progress}
-            polling={polling}
-            onDownloadFile={handleSaveFile}
-          />
-        )}
+        <DownloadHistory />
 
-        <footer className="text-center text-xs text-muted-foreground pb-4">
-          Funciona desde cualquier navegador.
-        </footer>
+        {results.length === 0 && !searchLoading && <HowItWorks />}
       </div>
-    </main>
+    </AppShell>
   );
 }

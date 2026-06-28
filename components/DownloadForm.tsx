@@ -24,31 +24,34 @@ export function DownloadForm({
   onSearch,
 }: DownloadFormProps) {
   return (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <label htmlFor="video-input" className="text-sm font-medium text-muted-foreground">
+    <div className="flex flex-col gap-5">
+      <div className="field flex flex-col gap-1.5">
+        <label htmlFor="video-input" className="font-mono-label" style={{ color: "var(--meet-muted)" }}>
           URL o nombre del video
         </label>
         <Input
           id="video-input"
-          placeholder="Pega una URL de YouTube o escribe el nombre del video"
+          placeholder="URL de YouTube, Shorts (youtube.com/shorts/...) o nombre"
           value={input}
           onChange={(e) => onInputChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !loading) onSearch();
           }}
           disabled={loading}
+          className="meet-input h-12 text-sm"
         />
       </div>
 
-      <div className="space-y-2">
-        <span className="text-sm font-medium text-muted-foreground">Formato</span>
+      <div className="field flex flex-col gap-1.5">
+        <span className="font-mono-label" style={{ color: "var(--meet-muted)" }}>
+          Formato
+        </span>
         <FormatSelector value={format} onChange={onFormatChange} disabled={loading} />
       </div>
 
       <Button
         size="lg"
-        className="w-full"
+        className="w-full btn-meet font-display text-[15px] h-12"
         onClick={onSearch}
         disabled={loading || !input.trim()}
       >

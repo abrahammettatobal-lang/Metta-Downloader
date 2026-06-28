@@ -1,29 +1,39 @@
+@import url("https://api.fontshare.com/v2/css?f[]=clash-display@400,500,600,700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    --background: 222 47% 6%;
-    --foreground: 210 40% 98%;
-    --card: 222 47% 9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222 47% 9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 222 47% 6%;
-    --secondary: 217 33% 17%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217 33% 14%;
-    --muted-foreground: 215 20% 65%;
-    --accent: 217 33% 17%;
-    --accent-foreground: 210 40% 98%;
+    --background: 38 33% 94%;
+    --foreground: 32 24% 19%;
+    --card: 38 28% 88%;
+    --card-foreground: 32 24% 19%;
+    --popover: 38 28% 88%;
+    --popover-foreground: 32 24% 19%;
+    --primary: 30 24% 44%;
+    --primary-foreground: 38 33% 98%;
+    --secondary: 38 28% 88%;
+    --secondary-foreground: 32 24% 19%;
+    --muted: 38 28% 88%;
+    --muted-foreground: 32 24% 19%;
+    --accent: 38 28% 85%;
+    --accent-foreground: 32 24% 19%;
     --destructive: 0 62% 50%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217 33% 18%;
-    --input: 217 33% 18%;
-    --ring: 217 91% 60%;
+    --destructive-foreground: 38 33% 98%;
+    --border: 32 24% 19%;
+    --input: 32 24% 19%;
+    --ring: 30 24% 44%;
     --radius: 0.75rem;
+    --meet-accent: #8b7355;
+    --meet-accent-light: #b09a7a;
+    --meet-surface: #ebe4d4;
+    --meet-bg: #f5f0e8;
+    --meet-text: #3d3425;
+    --meet-muted: rgba(61, 52, 37, 0.5);
+    --meet-border: rgba(61, 52, 37, 0.12);
   }
 }
 
@@ -31,17 +41,104 @@
   * {
     @apply border-border;
   }
+
+  html,
   body {
-    @apply bg-background text-foreground antialiased;
-    background-image:
-      radial-gradient(ellipse 80% 50% at 50% -20%, hsl(217 91% 60% / 0.15), transparent),
-      radial-gradient(ellipse 60% 40% at 100% 100%, hsl(280 60% 50% / 0.08), transparent);
+    @apply antialiased;
+    background: var(--meet-bg);
+    color: var(--meet-text);
+    font-family: "Bricolage Grotesque", sans-serif;
     min-height: 100vh;
   }
 }
 
 @layer utilities {
-  .glass {
-    @apply bg-card/60 backdrop-blur-xl border border-white/10 shadow-xl;
+  .font-display {
+    font-family: "Clash Display", "Bricolage Grotesque", sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  .font-mono-label {
+    font-family: "DM Mono", monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+
+  .meet-card {
+    background: var(--meet-surface);
+    border: 1px solid var(--meet-border);
+    border-radius: 16px;
+  }
+
+  .meet-input {
+    background: var(--meet-surface);
+    border: 1px solid var(--meet-border);
+    border-radius: 12px;
+    color: var(--meet-text);
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+
+  .meet-input:focus {
+    outline: none;
+    border-color: rgba(139, 115, 85, 0.5);
+    box-shadow: 0 0 0 3px rgba(139, 115, 85, 0.1);
+  }
+
+  .meet-input::placeholder {
+    color: rgba(61, 52, 37, 0.3);
+  }
+
+  .btn-meet {
+    background: linear-gradient(135deg, var(--meet-accent), var(--meet-accent-light));
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    font-weight: 600;
+    transition: opacity 0.2s, transform 0.1s;
+  }
+
+  .btn-meet:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+
+  .btn-meet:active:not(:disabled) {
+    transform: scale(0.99);
+  }
+
+  .btn-meet:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .btn-meet-ghost {
+    background: var(--meet-surface);
+    border: 1px solid var(--meet-border);
+    border-radius: 12px;
+    color: var(--meet-text);
+    transition: border-color 0.2s;
+  }
+
+  .btn-meet-ghost:hover {
+    border-color: rgba(61, 52, 37, 0.25);
+  }
+
+  .iframe-cage {
+    position: relative;
+    overflow: hidden;
+    border-radius: 16px;
+    border: 1px solid var(--meet-border);
+    background: #fff;
+    isolation: isolate;
+  }
+
+  .iframe-cage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2;
+    box-shadow: inset 0 0 0 1px rgba(61, 52, 37, 0.08);
+    border-radius: inherit;
   }
 }

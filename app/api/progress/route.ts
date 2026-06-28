@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getJobProgress } from "@/lib/ytdlp";
+import { getJobProgressAsync } from "@/lib/ytdlp";
 import { DOWNLOADS_DIR } from "@/lib/jobs";
 import path from "path";
 
@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Se requiere el ID del job." }, { status: 400 });
   }
 
-  const progress = getJobProgress(id);
+  const progress = await getJobProgressAsync(id);
   if (!progress) {
     return NextResponse.json({ error: "Job no encontrado o expirado." }, { status: 404 });
   }

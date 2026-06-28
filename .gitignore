@@ -42,3 +42,8 @@ next-env.d.ts
 # bundled binaries (downloaded on npm install)
 /bin/*
 !/bin/.gitkeep
+
+# youtube cookies (user-provided, never commit)
+/data/cookies.txt
+/data/*
+!/data/.gitkeep

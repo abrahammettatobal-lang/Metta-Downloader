@@ -1,5 +1,6 @@
 import path from "path";
 import type { DownloadJob, DownloadFormat, JobStatus, VideoMetadata } from "./types";
+import { deletePersistedJob, persistJob } from "./job-persistence";
 
 const jobs = new Map<string, DownloadJob>();
 const ipActiveJobs = new Map<string, Set<string>>();
@@ -34,6 +35,7 @@ export function createJob(params: {
     fileSize: null,
     logs: [],
     error: null,
+    providerUsed: null,
     createdAt: now,
     updatedAt: now,
     expiresAt: now + JOB_TTL_MS,
@@ -41,6 +43,7 @@ export function createJob(params: {
 
   jobs.set(id, job);
   trackActiveJob(params.ip, id);
+  void persistJob(job);
   return job;
 }
 
@@ -56,6 +59,7 @@ export function updateJob(
   if (!job) return undefined;
 
   Object.assign(job, updates, { updatedAt: Date.now() });
+  void persistJob(job);
   return job;
 }
 
@@ -75,6 +79,7 @@ export function setJobStatus(id: string, status: JobStatus, progress?: number): 
   job.status = status;
   if (progress !== undefined) job.progress = progress;
   job.updatedAt = Date.now();
+  void persistJob(job);
 }
 
 export function releaseJob(id: string): void {
@@ -136,6 +141,7 @@ export function getAllJobs(): DownloadJob[] {
 export function deleteJob(id: string): void {
   releaseJob(id);
   jobs.delete(id);
+  void deletePersistedJob(id);
 }
 
 export function getClientIp(request: Request): string {

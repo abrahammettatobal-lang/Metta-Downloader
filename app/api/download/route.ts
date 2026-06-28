@@ -7,12 +7,11 @@ import {
   getClientIp,
 } from "@/lib/jobs";
 import {
-  checkDependencies,
-  getVideoMetadata,
+  checkDownloadDependencies,
   startDownloadJob,
   YtDlpError,
 } from "@/lib/ytdlp";
-import { ValidationError } from "@/lib/validators";
+import { validateClientMetadata, ValidationError } from "@/lib/validators";
 import type { DownloadRequest } from "@/lib/types";
 
 startCleanupScheduler();
@@ -42,15 +41,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Formato no válido." }, { status: 400 });
     }
 
-    await checkDependencies(body.format);
+    await checkDownloadDependencies(body.format);
 
-    const metadata = await getVideoMetadata(body.metadata.url);
-    if (metadata.id !== body.metadata.id) {
-      return NextResponse.json(
-        { error: "La metadata no coincide con el video solicitado." },
-        { status: 400 }
-      );
-    }
+    const metadata = validateClientMetadata(body.metadata);
 
     const job = createJob({
       ip,
@@ -71,7 +64,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: 400 });
     }
     if (err instanceof YtDlpError) {
-      const status = err.code === "YTDLP_NOT_FOUND" || err.code === "FFMPEG_NOT_FOUND" ? 503 : 400;
+      const status =
+        err.code === "FFMPEG_NOT_FOUND" ? 503 : 400;
       return NextResponse.json({ error: err.message, code: err.code }, { status });
     }
     return NextResponse.json({ error: "Error interno del servidor." }, { status: 500 });
