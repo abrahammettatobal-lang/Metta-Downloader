@@ -31,7 +31,11 @@ export async function getProvidersHealth() {
   );
 
   return {
-    environment: process.env.RAILWAY_ENVIRONMENT ? "railway" : "local",
+    environment: process.env.RAILWAY_ENVIRONMENT
+      ? "railway"
+      : process.env.VERCEL
+        ? "vercel"
+        : "local",
     providerOrder: order,
     providers: providers.map((p) => ({
       id: p.id,

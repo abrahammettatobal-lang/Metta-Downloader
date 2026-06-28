@@ -1,7 +1,11 @@
 import type { ProviderId } from "./types";
 
 const DEFAULT_LOCAL: ProviderId[] = ["innertube", "ytdlp", "piped", "invidious"];
-const DEFAULT_RAILWAY: ProviderId[] = ["piped", "invidious", "innertube", "ytdlp"];
+const DEFAULT_DATACENTER: ProviderId[] = ["piped", "invidious", "innertube", "ytdlp"];
+
+function isDatacenterHost(): boolean {
+  return Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.VERCEL);
+}
 
 const ALL_PROVIDERS: ProviderId[] = ["innertube", "piped", "invidious", "ytdlp", "cobalt"];
 
@@ -23,8 +27,8 @@ export function getProviderOrder(): ProviderId[] {
   const base =
     explicit.length > 0
       ? explicit
-      : process.env.RAILWAY_ENVIRONMENT
-        ? DEFAULT_RAILWAY
+      : isDatacenterHost()
+        ? DEFAULT_DATACENTER
         : DEFAULT_LOCAL;
 
   const disabled = getDisabledProviders();
