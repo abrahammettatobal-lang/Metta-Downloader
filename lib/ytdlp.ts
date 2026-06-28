@@ -8,6 +8,7 @@ import {
   createJob,
   DOWNLOADS_DIR,
   getJob,
+  registerJob,
   releaseJob,
   setJobStatus,
   updateJob,
@@ -15,7 +16,7 @@ import {
 import type { DownloadFormat, VideoMetadata } from "./types";
 import { SEARCH_RESULT_COUNT, sanitizeFileName, validateUserInput } from "./validators";
 import { extractVideoId, getInnertube, getVideoBasicInfo } from "./youtube-client";
-import { findJobFile, getJobOrLoad } from "./job-persistence";
+import { findJobFile, getJobOrLoad, loadPersistedJob } from "./job-persistence";
 import { checkYtDlp } from "./ytdlp-runner";
 import { checkFfmpeg } from "./ffmpeg";
 import { YtDlpError } from "./errors";
@@ -216,7 +217,19 @@ export async function startDownloadJob(options: {
   await ensureDownloadsDir();
   await ensureBinariesReady();
 
-  const job = getJob(jobId);
+  let job = getJob(jobId);
+  if (!job) {
+    const persisted = await loadPersistedJob(jobId);
+    if (persisted) {
+      job = {
+        ...persisted,
+        metadata,
+        format,
+        input: metadata.url,
+      };
+      registerJob(job);
+    }
+  }
   if (!job) return;
 
   const videoId = metadata.id;

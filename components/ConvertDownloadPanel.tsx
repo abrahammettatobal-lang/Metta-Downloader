@@ -16,6 +16,20 @@ interface ConvertDownloadPanelProps {
   duration?: number;
 }
 
+function createPendingProgress(jobId: string): ProgressResponse {
+  return {
+    id: jobId,
+    status: "fetching_metadata",
+    progress: 0,
+    logs: ["Iniciando descarga..."],
+    error: null,
+    fileName: null,
+    fileSize: null,
+    savePath: null,
+    providerUsed: null,
+  };
+}
+
 function buildMetadata(props: ConvertDownloadPanelProps): VideoMetadata {
   return {
     id: props.videoId,
@@ -57,9 +71,19 @@ export function ConvertDownloadPanel(props: ConvertDownloadPanelProps) {
           const data = await res.json();
           if (!res.ok) {
             if (res.status === 404) {
-              setProgress((prev) =>
-                prev ? { ...prev, status: "expired", error: "La descarga expiró." } : prev
-              );
+              setProgress({
+                id,
+                status: "error",
+                progress: 0,
+                logs: [],
+                error:
+                  "No se pudo seguir el progreso en el servidor. Si usas Vercel Hobby, las descargas pueden no completarse; Railway es más fiable.",
+                fileName: null,
+                fileSize: null,
+                savePath: null,
+                providerUsed: null,
+              });
+              setError("No se encontró el trabajo de descarga en el servidor.");
             } else {
               setError(data.error ?? "Error al obtener progreso.");
             }
@@ -120,6 +144,7 @@ export function ConvertDownloadPanel(props: ConvertDownloadPanelProps) {
         return;
       }
       setJobId(data.jobId);
+      setProgress(createPendingProgress(data.jobId));
       startPolling(data.jobId);
     } catch {
       setError("No se pudo iniciar la descarga.");
@@ -189,6 +214,7 @@ export function ConvertDownloadPanel(props: ConvertDownloadPanelProps) {
         <ProgressPanel
           progress={progress}
           polling={polling}
+          pending={loading && !progress}
           onDownloadFile={handleSaveFile}
         />
       )}

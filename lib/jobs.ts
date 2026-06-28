@@ -1,6 +1,8 @@
-import path from "path";
 import type { DownloadJob, DownloadFormat, JobStatus, VideoMetadata } from "./types";
+import { DOWNLOADS_DIR } from "./downloads-dir";
 import { deletePersistedJob, persistJob } from "./job-persistence";
+
+export { DOWNLOADS_DIR };
 
 const jobs = new Map<string, DownloadJob>();
 const ipActiveJobs = new Map<string, Set<string>>();
@@ -11,7 +13,9 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
 const JOB_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-export const DOWNLOADS_DIR = path.join(process.cwd(), "tmp-downloads");
+export function registerJob(job: DownloadJob): void {
+  jobs.set(job.id, job);
+}
 
 export function createJob(params: {
   ip: string;
@@ -25,7 +29,7 @@ export function createJob(params: {
   const job: DownloadJob = {
     id,
     ip: params.ip,
-    status: "idle",
+    status: "fetching_metadata",
     progress: 0,
     format: params.format,
     metadata: params.metadata,

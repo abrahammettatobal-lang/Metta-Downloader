@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getJobProgressAsync } from "@/lib/ytdlp";
-import { DOWNLOADS_DIR } from "@/lib/jobs";
+import { DOWNLOADS_DIR } from "@/lib/downloads-dir";
 import path from "path";
 
 export async function GET(request: Request) {
@@ -29,5 +29,6 @@ export async function GET(request: Request) {
     fileName: progress.fileName,
     fileSize: progress.fileSize,
     savePath: progress.status === "ready" ? savePath.replace(/\\/g, "/") : null,
+    providerUsed: progress.providerUsed,
   });
 }

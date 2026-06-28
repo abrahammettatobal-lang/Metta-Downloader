@@ -1,8 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
+import { DOWNLOADS_DIR } from "./downloads-dir";
 import type { DownloadJob } from "./types";
-
-const DOWNLOADS_DIR = path.join(process.cwd(), "tmp-downloads");
 
 const META_EXT = ".meta.json";
 

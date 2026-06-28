@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { startCleanupScheduler } from "@/lib/cleanup";
 import {
   canStartJob,
@@ -52,11 +52,17 @@ export async function POST(request: Request) {
       input: body.metadata.url,
     });
 
-    startDownloadJob({
-      jobId: job.id,
-      format: body.format,
-      metadata,
-    }).catch(() => {});
+    after(async () => {
+      try {
+        await startDownloadJob({
+          jobId: job.id,
+          format: body.format,
+          metadata,
+        });
+      } catch (err) {
+        console.error("[download] background job failed:", err);
+      }
+    });
 
     return NextResponse.json({ jobId: job.id });
   } catch (err) {

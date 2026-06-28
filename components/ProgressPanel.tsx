@@ -15,12 +15,13 @@ import {
 interface ProgressPanelProps {
   progress: ProgressResponse | null;
   polling: boolean;
+  pending?: boolean;
   onDownloadFile: () => void;
 }
 
 const statusLabels: Record<JobStatus, string> = {
   idle: "En espera",
-  fetching_metadata: "Obteniendo información",
+  fetching_metadata: "Preparando descarga",
   downloading: "Descargando",
   converting: "Convirtiendo audio",
   ready: "Listo",
@@ -28,12 +29,43 @@ const statusLabels: Record<JobStatus, string> = {
   expired: "Expirado",
 };
 
-export function ProgressPanel({ progress, polling, onDownloadFile }: ProgressPanelProps) {
-  if (!progress) return null;
+export function ProgressPanel({
+  progress,
+  polling,
+  pending = false,
+  onDownloadFile,
+}: ProgressPanelProps) {
+  if (!progress) {
+    if (!pending) return null;
+
+    return (
+      <div
+        className="space-y-4 rounded-xl border p-5"
+        style={{
+          background: "rgba(61,52,37,0.03)",
+          borderColor: "var(--meet-border)",
+        }}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <Loader2 className="h-5 w-5 animate-spin text-primary" />
+            <span className="font-medium">Preparando descarga...</span>
+          </div>
+          <span className="text-sm text-muted-foreground">0%</span>
+        </div>
+        <Progress value={3} className="h-2" />
+        <p className="text-xs text-center text-muted-foreground animate-pulse-glow">
+          Conectando con el servidor...
+        </p>
+      </div>
+    );
+  }
 
   const isReady = progress.status === "ready";
-  const isError = progress.status === "error";
-  const isActive = ["downloading", "converting", "fetching_metadata"].includes(progress.status);
+  const isError = progress.status === "error" || progress.status === "expired";
+  const isActive = ["idle", "downloading", "converting", "fetching_metadata"].includes(
+    progress.status
+  );
 
   return (
     <div
