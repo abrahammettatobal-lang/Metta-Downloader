@@ -1,4 +1,5 @@
 import { YtDlpError } from "../../errors";
+import { fetchJson } from "../instance-fetch";
 import {
   checkInvidiousHealth,
   filterHealthyInstances,
@@ -53,6 +54,34 @@ function pickBestAudio(streams: InvidiousFormat[]): InvidiousFormat | null {
   return audio.sort((a, b) => parseBitrate(b) - parseBitrate(a))[0];
 }
 
+function resolveFromData(
+  data: InvidiousResponse,
+  format: DownloadContext["format"]
+): ProviderResult["source"] | null {
+  const formatStreams = data.formatStreams ?? [];
+  const adaptiveFormats = data.adaptiveFormats ?? [];
+  const allFormats = [...formatStreams, ...adaptiveFormats];
+
+  if (format === "mp3") {
+    const audio = pickBestAudio(allFormats);
+    if (!audio?.url) return null;
+    return { kind: "url", url: audio.url };
+  }
+
+  const muxed = pickBestMuxed(formatStreams.length ? formatStreams : allFormats);
+  if (muxed?.url) {
+    return { kind: "url", url: muxed.url };
+  }
+
+  const video = pickBestVideo(adaptiveFormats);
+  const audio = pickBestAudio(adaptiveFormats);
+  if (video?.url && audio?.url) {
+    return { kind: "split", videoUrl: video.url, audioUrl: audio.url };
+  }
+
+  return null;
+}
+
 export class InvidiousProvider implements DownloadProvider {
   id = "invidious" as const;
 
@@ -72,64 +101,44 @@ export class InvidiousProvider implements DownloadProvider {
     const { onLog } = callbacks;
 
     const all = await getInvidiousInstances();
-    const instances = await filterHealthyInstances(all, checkInvidiousHealth, 8);
+    const instances = await filterHealthyInstances(all, checkInvidiousHealth, 12);
     let lastError: unknown;
 
+    if (instances.length === 0) {
+      throw new YtDlpError(
+        "Ninguna instancia Invidious sana disponible ahora.",
+        "UNAVAILABLE"
+      );
+    }
+
     for (const instance of instances) {
-      try {
-        onLog?.(`Invidious: probando ${instance.name}...`);
+      for (const local of [true, false] as const) {
+        try {
+          onLog?.(
+            `Invidious: probando ${instance.name}${local ? " (local)" : ""}...`
+          );
 
-        const res = await fetch(
-          `${instance.apiUrl}/api/v1/videos/${encodeURIComponent(videoId)}?local=true`,
-          { headers: { Accept: "application/json" } }
-        );
+          const data = await fetchJson<InvidiousResponse>(
+            `${instance.apiUrl}/api/v1/videos/${encodeURIComponent(videoId)}${
+              local ? "?local=true" : ""
+            }`
+          );
+          const source = resolveFromData(data, format);
+          if (!source) throw new Error("Sin streams disponibles");
 
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-
-        const data = (await res.json()) as InvidiousResponse;
-        const formatStreams = data.formatStreams ?? [];
-        const adaptiveFormats = data.adaptiveFormats ?? [];
-        const allFormats = [...formatStreams, ...adaptiveFormats];
-
-        if (format === "mp3") {
-          const audio = pickBestAudio(allFormats);
-          if (!audio?.url) throw new Error("Sin pista de audio");
           return {
             providerId: "invidious",
             providerLabel: `invidious (${instance.name})`,
-            source: { kind: "url", url: audio.url },
+            source,
           };
+        } catch (err) {
+          lastError = err;
+          onLog?.(
+            `Invidious ${instance.name}: ${
+              err instanceof Error ? err.message.slice(0, 100) : String(err)
+            }`
+          );
         }
-
-        const muxed = pickBestMuxed(formatStreams.length ? formatStreams : allFormats);
-        if (muxed?.url) {
-          return {
-            providerId: "invidious",
-            providerLabel: `invidious (${instance.name})`,
-            source: { kind: "url", url: muxed.url },
-          };
-        }
-
-        const video = pickBestVideo(adaptiveFormats);
-        const audio = pickBestAudio(adaptiveFormats);
-        if (video?.url && audio?.url) {
-          return {
-            providerId: "invidious",
-            providerLabel: `invidious (${instance.name})`,
-            source: { kind: "split", videoUrl: video.url, audioUrl: audio.url },
-          };
-        }
-
-        throw new Error("Sin streams de video disponibles");
-      } catch (err) {
-        lastError = err;
-        onLog?.(
-          `Invidious ${instance.name}: ${
-            err instanceof Error ? err.message.slice(0, 80) : String(err)
-          }`
-        );
       }
     }
 

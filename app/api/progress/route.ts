@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     id: progress.id,
     status: progress.status,
     progress: progress.progress,
-    logs: progress.logs.slice(-10),
+    logs: progress.logs.slice(-40),
     error: progress.error,
     fileName: progress.fileName,
     fileSize: progress.fileSize,

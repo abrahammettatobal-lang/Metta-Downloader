@@ -1,7 +1,7 @@
 import type { ProviderId } from "./types";
 
-const DEFAULT_LOCAL: ProviderId[] = ["innertube", "ytdlp", "piped", "invidious"];
-const DEFAULT_DATACENTER: ProviderId[] = ["piped", "invidious", "innertube", "ytdlp"];
+const DEFAULT_LOCAL: ProviderId[] = ["ytdlp", "innertube", "piped", "invidious"];
+const DEFAULT_DATACENTER: ProviderId[] = ["ytdlp", "innertube", "piped", "invidious"];
 
 function isDatacenterHost(): boolean {
   return Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.VERCEL);

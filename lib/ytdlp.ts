@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { ensureDownloadsDir } from "./cleanup";
+import { hasYoutubeCookies } from "./cookies";
 import { ensureBinariesReady } from "./binaries";
 import { runDownloadOrchestrator } from "./download/orchestrator";
 import {
@@ -240,6 +241,9 @@ export async function startDownloadJob(options: {
 
   setJobStatus(jobId, "downloading", 0);
   appendJobLog(jobId, `Iniciando descarga: ${title}`);
+  if (hasYoutubeCookies()) {
+    appendJobLog(jobId, "Usando cookies de YouTube (data/cookies.txt)");
+  }
 
   try {
     appendJobLog(jobId, "Descargando archivo...");

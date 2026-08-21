@@ -44,7 +44,7 @@ export async function getPipedInstances(): Promise<InstanceCandidate[]> {
     if (res.ok) {
       const data = (await res.json()) as PipedInstanceJson[];
       const fromApi = data
-        .filter((i) => i.api_url && (i.uptime_24h ?? 0) > 85)
+        .filter((i) => i.api_url && (i.uptime_24h ?? 0) > 50)
         .sort((a, b) => (b.uptime_24h ?? 0) - (a.uptime_24h ?? 0))
         .map((i) => ({
           name: (i.name ?? i.api_url ?? "piped").trim(),

@@ -1,4 +1,5 @@
 import { YtDlpError } from "../../errors";
+import { fetchJson } from "../instance-fetch";
 import {
   checkInstanceHealth,
   filterHealthyInstances,
@@ -62,23 +63,23 @@ export class PipedProvider implements DownloadProvider {
     const { onLog } = callbacks;
 
     const all = await getPipedInstances();
-    const instances = await filterHealthyInstances(all, checkInstanceHealth, 8);
+    const instances = await filterHealthyInstances(all, checkInstanceHealth, 12);
     let lastError: unknown;
+
+    if (instances.length === 0) {
+      throw new YtDlpError(
+        "Ninguna instancia Piped sana disponible ahora.",
+        "UNAVAILABLE"
+      );
+    }
 
     for (const instance of instances) {
       try {
         onLog?.(`Piped: probando ${instance.name}...`);
 
-        const res = await fetch(
-          `${instance.apiUrl}/streams/${encodeURIComponent(videoId)}`,
-          { headers: { Accept: "application/json" } }
+        const data = await fetchJson<PipedResponse>(
+          `${instance.apiUrl}/streams/${encodeURIComponent(videoId)}`
         );
-
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-
-        const data = (await res.json()) as PipedResponse;
         const videoStreams = data.videoStreams ?? [];
         const audioStreams = data.audioStreams ?? [];
 
@@ -116,7 +117,7 @@ export class PipedProvider implements DownloadProvider {
         lastError = err;
         onLog?.(
           `Piped ${instance.name}: ${
-            err instanceof Error ? err.message.slice(0, 80) : String(err)
+            err instanceof Error ? err.message.slice(0, 100) : String(err)
           }`
         );
       }

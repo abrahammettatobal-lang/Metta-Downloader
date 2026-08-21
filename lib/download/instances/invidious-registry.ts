@@ -3,28 +3,47 @@ import type { InstanceCandidate } from "./instance-health";
 const INVIDIOUS_INSTANCES_API = "https://api.invidious.io/instances.json?sort_by=health";
 
 const STATIC_INVIDIOUS: InstanceCandidate[] = [
-  { name: "invidious.io", apiUrl: "https://invidious.io" },
-  { name: "yewtu.be", apiUrl: "https://yewtu.be" },
   { name: "inv.nadeko.net", apiUrl: "https://inv.nadeko.net" },
   { name: "invidious.nerdvpn.de", apiUrl: "https://invidious.nerdvpn.de" },
-  { name: "invidious.protokolla.fi", apiUrl: "https://invidious.protokolla.fi" },
-  { name: "invidious.privacyredirect.com", apiUrl: "https://invidious.privacyredirect.com" },
-  { name: "invidious.materialio.us", apiUrl: "https://invidious.materialio.us" },
-  { name: "invidious.private.coffee", apiUrl: "https://invidious.private.coffee" },
-  { name: "inv.tux.pizza", apiUrl: "https://inv.tux.pizza" },
-  { name: "invidious.fdn.fr", apiUrl: "https://invidious.fdn.fr" },
+  { name: "invidious.tiekoetter.com", apiUrl: "https://invidious.tiekoetter.com" },
+  { name: "invidious.f5.si", apiUrl: "https://invidious.f5.si" },
+  { name: "yt.chocolatemoo53.com", apiUrl: "https://yt.chocolatemoo53.com" },
+  { name: "inv.zoomerville.com", apiUrl: "https://inv.zoomerville.com" },
 ];
 
-interface InvidiousInstanceJson {
+interface InvidiousEntryMeta {
   uri?: string;
   type?: string;
   api?: boolean;
   stats?: { health?: { score?: number } };
+  monitor?: { uptime?: number; down?: boolean };
 }
+
+type InvidiousApiRow = [string, InvidiousEntryMeta];
 
 let cachedInstances: InstanceCandidate[] | null = null;
 let cachedAt = 0;
-const CACHE_MS = 30 * 60 * 1000;
+const CACHE_MS = 15 * 60 * 1000;
+
+function parseInvidiousApiRows(rows: InvidiousApiRow[]): InstanceCandidate[] {
+  return rows
+    .map((entry) => {
+      const meta = Array.isArray(entry) ? entry[1] : null;
+      if (!meta?.uri?.startsWith("http")) return null;
+      if (meta.type && !meta.type.startsWith("http")) return null;
+      if (meta.monitor?.down === true) return null;
+
+      const score = meta.stats?.health?.score ?? meta.monitor?.uptime ?? 0;
+      return {
+        name: new URL(meta.uri).hostname,
+        apiUrl: meta.uri.replace(/\/$/, ""),
+        score,
+      };
+    })
+    .filter((row): row is InstanceCandidate & { score: number } => row !== null)
+    .sort((a, b) => b.score - a.score)
+    .map(({ name, apiUrl }) => ({ name, apiUrl }));
+}
 
 export async function getInvidiousInstances(): Promise<InstanceCandidate[]> {
   if (cachedInstances && Date.now() - cachedAt < CACHE_MS) {
@@ -37,14 +56,8 @@ export async function getInvidiousInstances(): Promise<InstanceCandidate[]> {
     });
 
     if (res.ok) {
-      const data = (await res.json()) as InvidiousInstanceJson[];
-      const fromApi = data
-        .filter((i) => i.uri && (i.type === "api" || i.api === true))
-        .sort((a, b) => (b.stats?.health?.score ?? 0) - (a.stats?.health?.score ?? 0))
-        .map((i) => ({
-          name: new URL(i.uri!).hostname,
-          apiUrl: i.uri!.replace(/\/$/, ""),
-        }));
+      const data = (await res.json()) as InvidiousApiRow[];
+      const fromApi = parseInvidiousApiRows(data);
 
       if (fromApi.length > 0) {
         cachedInstances = dedupe([...fromApi, ...STATIC_INVIDIOUS]);

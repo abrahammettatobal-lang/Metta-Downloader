@@ -1,15 +1,16 @@
 import { spawn, type ChildProcess } from "child_process";
 import path from "path";
 import { getFfmpegPath, getYtDlpPath } from "./binaries";
+import { getYoutubeCookiesPath } from "./cookies";
 import { YtDlpError } from "./errors";
 import type { DownloadFormat } from "./types";
 
-/** Clientes InnerTube; android_vr suele funcionar mejor en servidores sin cookies. */
+/** Prefer default yt-dlp clients (visionos, etc.). Forced android_vr/ios often 403 without PO tokens. */
 const CLIENT_CHAINS = [
-  "android_vr,ios,tv,web",
-  "android_vr,web",
-  "tv,android_vr,web",
-  "web,android_vr",
+  "", // default: let yt-dlp choose (currently works best locally)
+  "visionos,tv,web",
+  "tv,web,mweb",
+  "web,mweb",
 ] as const;
 
 function stripAnsi(text: string): string {
@@ -117,7 +118,7 @@ function buildBaseArgs(outputPath: string, clientChain: string): string[] {
   const ffmpegDir = path.dirname(getFfmpegPath());
   const nodePath = process.execPath;
 
-  return [
+  const args = [
     "--no-playlist",
     "--no-warnings",
     "--newline",
@@ -129,11 +130,20 @@ function buildBaseArgs(outputPath: string, clientChain: string): string[] {
     `node:${nodePath}`,
     "--remote-components",
     "ejs:github",
-    "--extractor-args",
-    `youtube:player_client=${clientChain}`,
     "-o",
     outputPath,
   ];
+
+  if (clientChain.trim()) {
+    args.push("--extractor-args", `youtube:player_client=${clientChain}`);
+  }
+
+  const cookiesPath = getYoutubeCookiesPath();
+  if (cookiesPath) {
+    args.push("--cookies", cookiesPath);
+  }
+
+  return args;
 }
 
 function runYtDlpAttempt(options: {
@@ -236,7 +246,13 @@ export async function downloadWithYtDlp(options: {
   for (let i = 0; i < CLIENT_CHAINS.length; i++) {
     const chain = CLIENT_CHAINS[i];
     if (i > 0) {
-      onLog(`Reintentando con clientes: ${chain}`);
+      onLog(
+        chain
+          ? `Reintentando con clientes: ${chain}`
+          : "Reintentando con clientes por defecto..."
+      );
+    } else {
+      onLog(chain ? `yt-dlp clientes: ${chain}` : "yt-dlp: clientes por defecto");
     }
 
     const result = await runYtDlpAttempt({

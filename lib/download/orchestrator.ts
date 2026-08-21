@@ -1,5 +1,6 @@
 import path from "path";
 import { YtDlpError } from "../errors";
+import { hasYoutubeCookies } from "../cookies";
 import { getProviderOrder } from "./config";
 import { executeStreamSource, cleanupTemps } from "./execute-source";
 import { InnertubeProvider } from "./providers/innertube-provider";
@@ -81,8 +82,17 @@ export async function runDownloadOrchestrator(
     }
   }
 
+  const onCloud = Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.VERCEL);
+  if (hasYoutubeCookies()) {
+    throw new YtDlpError(
+      "YouTube bloqueó este video. Prueba otro enlace o actualiza data/cookies.txt.",
+      "UNAVAILABLE"
+    );
+  }
   throw new YtDlpError(
-    "YouTube bloqueó este video desde el servidor. Prueba otro enlace o más tarde.",
+    onCloud
+      ? "YouTube bloqueó la descarga desde este servidor. Añade cookies en data/cookies.txt o usa un VPS."
+      : "YouTube bloqueó la descarga. Actualiza yt-dlp (npm install), reinicia el servidor y, si sigue fallando, exporta cookies a data/cookies.txt.",
     "UNAVAILABLE"
   );
 }

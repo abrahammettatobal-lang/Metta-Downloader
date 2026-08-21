@@ -100,7 +100,8 @@ export async function filterHealthyInstances(
     if (ok) healthy.push(instance);
   }
 
-  return healthy.length > 0 ? healthy : instances.slice(0, max);
+  // Never fall back to known-unhealthy instances — that only wastes time and floods logs.
+  return healthy;
 }
 
 export function clearHealthCache(): void {
